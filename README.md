@@ -1,36 +1,57 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# shadcn Base UI Select — label vs. value bug
 
-## Getting Started
+Minimal reproduction of a [shadcn/ui](https://github.com/shadcn-ui/ui) bug: when the **Base UI** primitive base is used (instead of Radix), the `Select` trigger renders the selected item's raw `value` instead of its label/children.
 
-First, run the development server:
+![Bug reproduction screenshot: trigger shows "apple" instead of "Apple"](./docs/bug.png)
+
+After selecting `<SelectItem value="apple">Apple</SelectItem>`, the trigger displays `apple`. With the Radix base (or the user's own expectation coming from the Radix variant), it would display `Apple`.
+
+## Run it
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
+pnpm install
 pnpm dev
-# or
-bun dev
+# open http://localhost:3000, click the select, pick "Apple"
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+You'll see `apple` in the trigger.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## The buggy code
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+[`src/app/page.tsx`](./src/app/page.tsx) is the entire repro. It uses the components exactly the way the Radix variant works (no `items` array, no render function on `SelectValue`):
 
-## Learn More
+```tsx
+<Select value={value} onValueChange={setValue}>
+  <SelectTrigger>
+    <SelectValue placeholder="Select a fruit" />
+  </SelectTrigger>
+  <SelectContent>
+    <SelectItem value="apple">Apple</SelectItem>
+    <SelectItem value="banana">Banana</SelectItem>
+    <SelectItem value="blueberry">Blueberry</SelectItem>
+  </SelectContent>
+</Select>
+```
 
-To learn more about Next.js, take a look at the following resources:
+## Why it happens
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Base UI's `Select.Value` does not auto-render the selected item's `Select.ItemText` children. It renders a label only when either:
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+1. `<Select.Root items={[...]}>` is given a typed items array, **or**
+2. `<Select.Value>{(value) => labelFor(value)}</Select.Value>` is passed a render function.
 
-## Deploy on Vercel
+The shadcn Base UI wrapper at [`apps/v4/registry/bases/base/ui/select.tsx`](https://github.com/shadcn-ui/ui/blob/main/apps/v4/registry/bases/base/ui/select.tsx) forwards props to `SelectPrimitive.Value` without doing either, so the raw value leaks through. The official examples in [`select-example.tsx`](https://github.com/shadcn-ui/ui/blob/main/apps/v4/registry/bases/base/examples/select-example.tsx) all work because they pass `items={items}` to `Select` — but that's not surfaced in any Radix-to-Base-UI migration note.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Environment
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- `next` 16.x
+- `react` 19.x
+- `@base-ui/react` 1.4.x
+- shadcn registry: `https://ui.shadcn.com/r/styles/base-nova/select.json`
+
+## Regenerate the screenshot
+
+```bash
+pnpm dev               # in one shell
+node scripts/capture-bug.mjs <port>  # in another
+```
